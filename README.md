@@ -36,7 +36,7 @@ When you push changes, the installed app picks them up the next time it opens. C
 Monzo sends every new transaction to `/api/monzo-webhook`, a Vercel function that saves it to the `monzo_transactions` table. The tracker then shows "From Monzo this month": money out by category, plus money in. Your manual list stays as it is.
 
 **What gets saved:** card payments, Direct Debits, payments to and from people, and salary.
-**What's skipped:** pot transfers, top-ups, declined payments and zero-amount card checks.
+**What's skipped:** declined payments and zero-amount card checks. Pot transfers and top-ups are stored so the balance stays right, but they never count as spending or income.
 **How money in counts:** everything that comes in, including refunds, counts as income. Spending totals only count money going out.
 
 ### 1. Database

@@ -15,9 +15,8 @@ function skipReason(tx) {
   if (!tx || !tx.id || typeof tx.amount !== 'number') return 'malformed';
   if (tx.amount === 0) return 'zero amount';                                      // card checks, holds
   if (tx.decline_reason) return 'declined';                                       // never left the account
-  if ((tx.metadata && tx.metadata.pot_id) || tx.scheme === 'uk_retail_pot') return 'pot transfer';
-  if (tx.is_load) return 'top-up';
-  return null;                                                                    // card spend, DDs, payments to/from people, salary
+  return null;    // card spend, DDs, payments to/from people, salary. Pot moves and top-ups are kept too:
+                  // the app leaves them out of spending but needs them to keep the balance right.
 }
 
 function toRow(tx) {
