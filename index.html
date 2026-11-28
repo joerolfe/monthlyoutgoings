@@ -194,7 +194,7 @@ td:first-child{font-family:var(--font)}
 .bet-big.loss{color:var(--bad)} .bet-big.win{color:var(--accent)}
 .bet-hist{display:grid;gap:6px;margin-top:14px;padding-top:12px;border-top:.5px solid var(--line);font-size:14px}
 .bet-hist div{display:flex;justify-content:space-between;gap:10px;color:var(--muted)}
-.bet-hist .num{color:var(--fg)} .bet-hist .loss{color:var(--bad)} .bet-hist .win{color:var(--accent)}
+.bet-hist .num{color:var(--fg)} .mate-row{cursor:pointer;min-height:32px;align-items:center} .mate-row:active{opacity:.6} .bet-hist .loss{color:var(--bad)} .bet-hist .win{color:var(--accent)}
 .wk-list{margin-top:12px;background:var(--bg)}
 .mini-title{font-size:15px;font-weight:600;margin:18px 0 0;color:var(--muted)}
 .chart-wrap .cur{fill:var(--fg);font-weight:600}
@@ -360,6 +360,7 @@ li:has(>.row:active) .row{background:none}
         <div class="bet-big num" id="mateTotal"></div>
         <p class="note-sm" id="mateSub" style="margin-top:2px"></p>
         <div class="bet-hist" id="mateList"></div>
+        <p class="note-sm">Tap a name if they're not a mate.</p>
       </section>
 
       <div class="section-head" id="inHead"><h2 class="section-title">Money in</h2><span>this month</span></div>
@@ -544,6 +545,7 @@ li:has(>.row:active) .row{background:none}
     var changed=false;
     if(!Array.isArray(state.ignoredTx)){state.ignoredTx=[];changed=true}
     if(!Array.isArray(state.mates)){state.mates=['s leonard','gabriel'];changed=true}   // people you lend to
+    if(!Array.isArray(state.notMates)){state.notMates=[];changed=true}
     if(!state.matchSeeded){
       state.items.forEach(function(i){if(i.match==null)i.match=STARTER_MATCH[i.id]||''});
       state.matchSeeded=true;changed=true;
@@ -659,9 +661,22 @@ li:has(>.row:active) .row{background:none}
     if(isBet(t)||isWages(t))return false;
     if(state.items.some(function(i){return i.txId===t.id}))return false;
     var h=((t.merchant_name||'')+' '+(t.description||'')+' '+(t.cp||'')).toLowerCase();
+    if((state.notMates||[]).some(function(n){return h.indexOf(n)>=0}))return false;      // you said this one isn't a mate
     if((state.mates||[]).some(function(n){return h.indexOf(n)>=0}))return true;          // named as a mate
-    if(t.merchant_id||(t.category!=='transfers'&&!t.cp))return false;                     // otherwise: a payment to or from a person
+    if(t.merchant_id||(t.category!=='transfers'&&!t.cp))return false;
+    if(!looksLikePerson(t.cp||t.merchant_name))return false;                              // e.g. Crown Cards: normal spending
     return !state.items.some(function(i){return words(i).some(function(w){return h.indexOf(w)>=0})});   // a payee you've linked to a bill (e.g. rent) isn't lending
+
+  }
+  var FIRST=new Set('aaron abbie abby abi abigail adam adil ahmed aidan aiden aisha alan albert alex alexander alexis alfie ali alice allan amanda amber amelia amir amira amy andrea andrew andy angela anjali ann anna anne anthony aoife archie arjun arthur ash ashley austin ava ayesha barbara becky ben benjamin beth bethany betty beverly bilal billy bob bobby brad bradley brandon brenda brian brittany bruce bryan caitlin caleb callum cameron carl carol carolyn catherine charles charlie charlotte cheryl chloe chris christian christina christine christopher cian ciara ciaran colin connor conor courtney craig cynthia daisy dan daniel danielle danny darren david dean debbie deborah debra declan denise dennis dev diana diane dom dominic donald donna doris dorothy douglas dylan ed edward eleanor elijah elizabeth ella ellie elliot elliott ellis elsie emily emma eric erin esme ethan euan eva evelyn evie ewan ezra fatima felix finlay finley florence frances frank fraser freddie freya gabe gabriel gary gavin gemma george georgia gerald gloria grace grant greg gregory hamish hannah harold harper harry harvey hassan heather helen henry holly hugo imogen imran isaac isabella isla jack jacob jacqueline jade jake james jamie janet janice jasmine jason jay jayden jean jeffrey jennifer jeremy jerry jess jesse jessica jimmy joan jodi jodie joe joel john jon jonathan jordan jose joseph josh joshua joyce jude judith judy julia julie justin kai karen kate katherine kathleen kathryn katie kayla kayleigh keith kelly kenneth kenny kevin kian kieran kim kimberly kirsty kyle larry laura lauren lawrence layla leah lee leila leo levi lewis lexi liam lily linda lisa liz logan lola louie louis lucy luke madison maisie marcus margaret maria marie marilyn mark martha martin mary mason matilda matt matthew max megan melissa mia michael michelle millie mohammad mohammed molly morgan muhammad nancy natalie nathan neha neil niall niamh nicholas nick nicole nikki noah oliver olivia ollie omar orla oscar owen paige pamela pat patricia patrick paul pete peter phoebe poppy priya rachel raj randy ravi raymond rebecca reece reuben rhys richard ricky riley rob robbie robert robyn roger rohan ron ronald rory rose ross ruben ruby ruth ryan sam samantha samuel sandra sanjay sara sarah scarlett scott seamus sean seb sebastian shane shannon sharon shaun shirley siobhan sophia sophie stacey stephanie stephen steve steven stewart stuart sue sully susan teresa terry theo theresa thomas tia tim timothy toby tom tommy toni tony tracey tracy tyler usman victoria vikram vincent virginia walter wayne will william willie willow zach zachary zain zara zoe'.split(' '));
+  var BIZ=/\b(ltd|limited|plc|llp|inc|co|company|cards?|services?|group|holdings|uk|bank|pay|payments?|store|stores|shop|shops|insurance|council|energy|mobile|telecom|motors?|garage|club|bar|cafe|restaurant|takeaway|kebab|pizza|salon|barbers?|studio|trust|properties|property|lettings|estates?|finance|loans?|credit|trading|enterprises|solutions|direct|online|international|foods?|clothing|crown|the|and|&)\b/i;
+  // Does a payee name look like a person? A first name (Jake Smith) or initial + surname (S Leonard), with no business words.
+  function looksLikePerson(n){
+    n=(n||'').trim();if(!n||/\d/.test(n)||BIZ.test(n))return false;
+    var w=n.replace(/[.,]/g,' ').split(/\s+/).filter(Boolean);
+    if(w.length>2&&/^(mr|mrs|ms|miss|mx|dr)$/i.test(w[0]))w.shift();
+    if(w.length<2||w.length>4||!w.every(function(x){return /^[a-z'\-]+$/i.test(x)}))return false;
+    return w[0].length===1||FIRST.has(w[0].toLowerCase());
   }
   function isSide(t){return isBet(t)||isMate(t)}
   function txName(t){return t.merchant_name||t.description||'Monzo payment'}
@@ -1032,7 +1047,13 @@ li:has(>.row:active) .row{background:none}
     var mo=monzoTx.filter(isMate),lent=0,back=0;mo.forEach(function(t){if(t.amount_pence<0)lent-=t.amount_pence;else back+=t.amount_pence});
     $('mateSub').textContent=mo.length?'This month: sent '+gbp.format(lent/100)+' · got back '+gbp.format(back/100):'No money sent to or from mates this month';
     var ml=$('mateList');ml.textContent='';
-    list.forEach(function(p){var r=el('div'),b=p.bal/100;
+    list.forEach(function(p){var r=el('div','mate-row'),b=p.bal/100;r.setAttribute('role','button');r.tabIndex=0;
+      r.onclick=function(){
+        if(!confirm('Is '+p.n+' not a mate? Their payments will go back into normal spending.'))return;
+        var k=p.n.toLowerCase();state.mates=state.mates.filter(function(m){return k.indexOf(m)<0});
+        if(state.notMates.indexOf(k)<0)state.notMates.push(k);
+        haptic();edited();toast(p.n+' moved to normal spending',null);
+      };
       r.append(el('span',null,p.n),el('span','num '+(b>0.005?'win':b<-0.005?'loss':''),Math.abs(b)<0.005?'Settled':b>0?'Owes you '+gbp.format(b):'You owe '+gbp.format(-b)));ml.appendChild(r)});
   }
   function renderSpend(){
@@ -1301,6 +1322,7 @@ li:has(>.row:active) .row{background:none}
   $('linkMate').onclick=function(){
     var t=linking,n=(t.cp||t.merchant_name||t.description||'').trim().toLowerCase();$('linkSheet').close();
     if(n&&state.mates.indexOf(n)<0)state.mates.push(n);
+    state.notMates=state.notMates.filter(function(m){return n.indexOf(m)<0});
     haptic();edited();toast(txName(t)+' counts as a mate now',null);
   };
   $('linkNew').onclick=function(){
