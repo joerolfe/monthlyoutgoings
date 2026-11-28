@@ -188,6 +188,12 @@ td:first-child{font-family:var(--font)}
 .wk-tiles.one{grid-template-columns:1fr}
 .sub-sm{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 .gold{color:var(--accent)}
+.bet-top{display:flex;align-items:center;gap:10px}
+.bet-big{font-size:34px;font-weight:600;margin-top:12px;line-height:1.1}
+.bet-big.loss{color:var(--bad)} .bet-big.win{color:var(--accent)}
+.bet-hist{display:grid;gap:6px;margin-top:14px;padding-top:12px;border-top:.5px solid var(--line);font-size:14px}
+.bet-hist div{display:flex;justify-content:space-between;gap:10px;color:var(--muted)}
+.bet-hist .num{color:var(--fg)} .bet-hist .loss{color:var(--bad)} .bet-hist .win{color:var(--accent)}
 .wk-list{margin-top:12px;background:var(--bg)}
 .mini-title{font-size:15px;font-weight:600;margin:18px 0 0;color:var(--muted)}
 .chart-wrap .cur{fill:var(--fg);font-weight:600}
@@ -341,6 +347,13 @@ li:has(>.row:active) .row{background:none}
         <div class="tile"><span class="label">In this month</span><b class="num" id="mIn">£0</b><span class="sub-sm" id="mWages" hidden></span></div>
       </div>
 
+      <section class="card" id="betCard" hidden>
+        <div class="bet-top"><span id="betLogo"></span><h2 class="section-title">Sky Bet</h2><span class="label" style="margin-left:auto">this month</span></div>
+        <div class="bet-big num" id="betNet"></div>
+        <p class="note-sm" id="betSub" style="margin-top:2px"></p>
+        <div class="bet-hist" id="betHist"></div>
+      </section>
+
       <div class="section-head" id="inHead"><h2 class="section-title">Money in</h2><span>this month</span></div>
       <ul class="plain" id="moneyIn"></ul>
 
@@ -477,13 +490,13 @@ li:has(>.row:active) .row{background:none}
     ['popeyes','popeyesuk.com'],['german doner','germandonerkebab.com'],['deliveroo','deliveroo.co.uk'],['just eat','just-eat.co.uk'],['uber eats','ubereats.com'],['ubereats','ubereats.com'],['uber','uber.com'],
     ['costa','costa.co.uk'],['starbucks','starbucks.co.uk'],['pret','pret.co.uk'],['wetherspoon','jdwetherspoon.com'],['brewdog','brewdog.com'],['odeon','odeon.co.uk'],['cineworld','cineworld.co.uk'],
     ['vue ','myvue.com'],['everyman','everymancinema.com'],['ticketmaster','ticketmaster.co.uk'],['skiddle','skiddle.com'],['dice.fm','dice.fm'],['eventbrite','eventbrite.co.uk'],
-    ['shell','shell.co.uk'],['esso','esso.co.uk'],['texaco','texaco.co.uk'],['tfl','tfl.gov.uk'],['trainline','thetrainline.com'],['boots','boots.com'],['superdrug','superdrug.com'],['primark','primark.com'],['b&q','diy.com'],['b & q','diy.com'],['b and q','diy.com'],['ebay','ebay.co.uk']];
+    ['shell','shell.co.uk'],['esso','esso.co.uk'],['texaco','texaco.co.uk'],['tfl','tfl.gov.uk'],['trainline','thetrainline.com'],['boots','boots.com'],['superdrug','superdrug.com'],['primark','primark.com'],['sky bet','skybet.com'],['skybet','skybet.com'],['b&q','diy.com'],['b & q','diy.com'],['b and q','diy.com'],['ebay','ebay.co.uk']];
   var EMOJI=[['fuel','⛽'],['petrol','⛽'],['diesel','⛽'],['hair','✂️'],['barber','✂️'],['rent','🏠'],['gym','💪'],['toiletr','🧴'],['maintenance','🚗'],['pot','🐷'],['saving','🐷'],
     ['food','🛒'],['shop','🛒'],['groceries','🛒'],['insurance','🛡️'],['council','🏛️'],['electric','⚡'],['gas','🔥'],['water','💧'],['broadband','📶'],['internet','📶']];
   function brandOf(hay){hay=' '+hay.toLowerCase()+' ';for(var i=0;i<BRANDS.length;i++)if(hay.indexOf(BRANDS[i][0])>=0)return BRANDS[i][1];return null}
   function emojiOf(hay){hay=hay.toLowerCase();for(var i=0;i<EMOJI.length;i++)if(hay.indexOf(EMOJI[i][0])>=0)return EMOJI[i][1];return null}
   var GLYPH={'apple.com':['apple','000000'],'soundcloud.com':['soundcloud','FF5500'],'claude.ai':['claude','D97757'],'monzo.com':['monzo','14233C'],'spotify.com':['spotify','1ED760'],'netflix.com':['netflix','E50914'],'youtube.com':['youtube','FF0000'],'google.com':['google','4285F4'],'playstation.com':['playstation','0070D1'],'steampowered.com':['steam','000000'],'paypal.com':['paypal','002991'],'tesco.com':['tesco','00539F'],'lidl.co.uk':['lidl','0050AA'],'asda.com':['asda','68A51C'],'morrisons.com':['morrisons','007531'],'coop.co.uk':['coop','00B1E7'],'mcdonalds.com':['mcdonalds','FBC817'],'kfc.co.uk':['kfc','F40027'],'burgerking.co.uk':['burgerking','D62300'],'tacobell.co.uk':['tacobell','38096C'],'deliveroo.co.uk':['deliveroo','00CCBC'],'just-eat.co.uk':['justeat','FF8000'],'ubereats.com':['ubereats','06C167'],'uber.com':['uber','000000'],'starbucks.co.uk':['starbucks','006241'],'shell.co.uk':['shell','FFD500'],'tfl.gov.uk':['transportforlondon','113B92'],'boots.com':['boots','05054B'],'ebay.co.uk':['ebay','E53238'],'ticketmaster.co.uk':['ticketmaster','026CDF'],'aldi.co.uk':['aldinord','2490D7']};
-  var KEEP_FAV={'nowtv.com':1};   // icons that are already dark: don't flip
+  var KEEP_FAV={'nowtv.com':1,'skybet.com':1};   // icons that are already dark: don't flip
   // Brand colour if it shows up on the dark tile, otherwise cream.
   function onDark(hex){var c=[0,2,4].map(function(k){var v=parseInt(hex.substr(k,2),16)/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
     return (0.2126*c[0]+0.7152*c[1]+0.0722*c[2]+0.05)/0.0628>=3?hex:'f4eee0'}
@@ -628,6 +641,9 @@ li:has(>.row:active) .row{background:none}
   var monzoTx=[], histTx=[];  // monzoTx = this month only; null = table unavailable
   // A big payment in from B&Q is wages (small ones are refunds from the shop).
   function isWages(t){return t.amount_pence>=10000&&/\bb\s*(&|and)\s*q\b/i.test((t.merchant_name||'')+' '+(t.description||''))}
+  // Sky Bet deposits and withdrawals are netted: only the overall profit or loss counts.
+  function isBet(t){var h=((t.merchant_name||'')+' '+(t.description||'')).toLowerCase();return h.indexOf('sky bet')>=0||h.indexOf('skybet')>=0}
+  function betNet(txs){var o=0,i=0;txs.forEach(function(t){if(!isBet(t))return;if(t.amount_pence<0)o-=t.amount_pence;else i+=t.amount_pence});return{put:o/100,took:i/100,loss:(o-i)/100,n:txs.filter(isBet).length}}
   function txName(t){return t.merchant_name||t.description||'Monzo payment'}
   function words(item){return (item.match||'').split(',').map(function(w){return w.trim().toLowerCase()}).filter(Boolean)}
   function loadMonzo(){
@@ -665,7 +681,7 @@ li:has(>.row:active) .row{background:none}
   function unlinkedSpend(){
     if(!monzoTx)return[];
     var used={};state.items.forEach(function(i){if(i.txId)used[i.txId]=1});
-    return monzoTx.filter(function(t){return t.amount_pence<0&&!used[t.id]});
+    return monzoTx.filter(function(t){return t.amount_pence<0&&!used[t.id]&&!isBet(t)});
   }
 
   /* ---------- auth UI ---------- */
@@ -797,7 +813,7 @@ li:has(>.row:active) .row{background:none}
   var selDay=new Date().getDate();
   function renderCal(){
     var now=new Date(),y=now.getFullYear(),m=now.getMonth(),today=now.getDate(),n=daysInMonth();
-    var txByDay={};(monzoTx||[]).forEach(function(t){if(t.amount_pence<0){var d=new Date(t.created_at).getDate();(txByDay[d]=txByDay[d]||[]).push(t)}});
+    var txByDay={};(monzoTx||[]).forEach(function(t){if(t.amount_pence<0&&!isBet(t)){var d=new Date(t.created_at).getDate();(txByDay[d]=txByDay[d]||[]).push(t)}});
     var cal=$('cal');cal.textContent='';
     ['M','T','W','T','F','S','S'].forEach(function(w){cal.appendChild(el('div','wd',w))});
     var lead=(new Date(y,m,1).getDay()+6)%7;
@@ -875,7 +891,8 @@ li:has(>.row:active) .row{background:none}
       state.items.forEach(function(i){if(i.day&&Math.min(i.day,dim)===d.getDate())out.push({i:i,d:d})})}
     return out;
   }
-  function spentIn(s,e){var v=0;histTx.forEach(function(t){var d=new Date(t.created_at);if(t.amount_pence<0&&d>=s&&d<e)v-=t.amount_pence});return v/100}
+  function spentIn(s,e){var v=0,wk=[];histTx.forEach(function(t){var d=new Date(t.created_at);if(d<s||d>=e)return;if(isBet(t))wk.push(t);else if(t.amount_pence<0)v-=t.amount_pence});
+    return v/100+Math.max(0,betNet(wk).loss)}   // a losing week on Sky Bet adds the net loss only
   function renderWeek(on){
     var now=new Date(),thisWs=weekStart(now),ws=addDays(thisWs,7*wkOff),we=addDays(ws,6),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
     var md=function(d){return d.getDate()+' '+d.toLocaleDateString('en-GB',{month:'short'})};
@@ -899,7 +916,7 @@ li:has(>.row:active) .row{background:none}
       $('wkNeedLbl').textContent='Bills that week';$('wkNeed').textContent=gbp.format(bs);
       $('wkNeedSub').textContent=sch.length?sch.length+(sch.length===1?' bill':' bills')+' due':'None due';
       if(on){
-        var txs=histTx.filter(function(t){var d=new Date(t.created_at);return t.amount_pence<0&&d>=ws&&d<addDays(ws,7)})
+        var txs=histTx.filter(function(t){var d=new Date(t.created_at);return t.amount_pence<0&&!isBet(t)&&d>=ws&&d<addDays(ws,7)})
           .sort(function(a,b){return a.amount_pence-b.amount_pence});
         if(txs.length){lt.hidden=false;lt.textContent=txs.length>8?'Biggest payments ('+txs.length+' in total)':'Payments'}
         txs.slice(0,8).forEach(function(t){
@@ -969,6 +986,18 @@ li:has(>.row:active) .row{background:none}
     wrap.appendChild(svg);
   }
 
+  function betText(loss){return Math.abs(loss)<0.005?'Broke even':(loss>0?'Down ':'Up ')+gbp.format(Math.abs(loss))}
+  function renderBet(bet){
+    var hist=betNet(histTx);$('betCard').hidden=!hist.n;if(!hist.n)return;
+    var lg=$('betLogo');lg.textContent='';lg.appendChild(logoEl('Sky Bet','sky bet'));
+    var n=$('betNet');n.textContent=bet.n?betText(bet.loss):'No bets yet';n.className='bet-big num'+(bet.loss>0.005?' loss':bet.loss<-0.005?' win':'');
+    $('betSub').textContent=bet.n?'Put in '+gbp.format(bet.put)+' · took out '+gbp.format(bet.took):'Nothing in or out of Sky Bet this month';
+    // Each month with activity, newest first, then the total
+    var now=new Date(),cur=now.getFullYear()*12+now.getMonth(),h=$('betHist');h.textContent='';
+    for(var k=1;k<6;k++){var mt=betNet(histTx.filter(function(t){return monthKey(t.created_at)===cur-k}));if(!mt.n)continue;
+      var r=el('div');r.append(el('span',null,new Date(now.getFullYear(),now.getMonth()-k,1).toLocaleDateString('en-GB',{month:'long'})),el('span','num '+(mt.loss>0?'loss':'win'),betText(mt.loss)));h.appendChild(r)}
+    var tr=el('div');tr.append(el('b',null,'Since '+new Date(histTx[0].created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),el('b','num '+(hist.loss>0?'loss':'win'),betText(hist.loss)));h.appendChild(tr);
+  }
   function renderSpend(){
     var on=!!user&&monzoTx!==null;
     $('spendOff').hidden=on;$('spendOn').style.display=on?'contents':'none';
@@ -978,14 +1007,18 @@ li:has(>.row:active) .row{background:none}
     var out=0,inc=0,cats={};
     monzoTx.forEach(function(t){
       var p=t.amount_pence;
+      if(isBet(t))return;      // netted below
       if(p>0){inc+=p;return}   // all money in is income, refunds included
       var c=(t.category||'other').replace(/_/g,' ');c=c.charAt(0).toUpperCase()+c.slice(1);
       cats[c]=(cats[c]||0)-p;out-=p;
     });
+    var bet=betNet(monzoTx);
+    if(bet.loss>0){out+=bet.loss*100;cats['Sky Bet (net loss)']=bet.loss*100}else inc-=bet.loss*100;
     $('mOut').textContent=gbp0.format(out/100);$('mIn').textContent=gbp0.format(inc/100);
+    renderBet(bet);
     var wages=0;monzoTx.forEach(function(t){if(isWages(t))wages+=t.amount_pence});
     $('mWages').hidden=!wages;$('mWages').textContent=gbp0.format(wages/100)+' wages';
-    var ins=monzoTx.filter(function(t){return t.amount_pence>0}).reverse(),mi=$('moneyIn');mi.textContent='';
+    var ins=monzoTx.filter(function(t){return t.amount_pence>0&&!isBet(t)}).reverse(),mi=$('moneyIn');mi.textContent='';
     $('inHead').hidden=mi.hidden=!ins.length;
     ins.forEach(function(t){
       var li=el('li','plain-li'),row=el('div','row');row.style.cursor='default';
