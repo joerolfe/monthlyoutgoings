@@ -451,6 +451,7 @@ li:has(>.row:active) .row{background:none}
     <button class="ghost" type="button" id="linkCancel">Cancel</button>
     <button class="ghost" type="button" id="linkNew">New bill from this</button>
   </div>
+  <button class="ghost" type="button" id="linkMate" style="width:100%;margin-top:10px">🤝 Lent to a mate</button>
 </dialog>
 
 <div class="ptr" id="ptr" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
@@ -542,6 +543,7 @@ li:has(>.row:active) .row{background:none}
     state=raw; if(typeof state.updatedAt!=='number')state.updatedAt=0;
     var changed=false;
     if(!Array.isArray(state.ignoredTx)){state.ignoredTx=[];changed=true}
+    if(!Array.isArray(state.mates)){state.mates=['s leonard','gabriel'];changed=true}   // people you lend to
     if(!state.matchSeeded){
       state.items.forEach(function(i){if(i.match==null)i.match=STARTER_MATCH[i.id]||''});
       state.matchSeeded=true;changed=true;
@@ -654,9 +656,11 @@ li:has(>.row:active) .row{background:none}
   function betNet(txs){var o=0,i=0;txs.forEach(function(t){if(!isBet(t))return;if(t.amount_pence<0)o-=t.amount_pence;else i+=t.amount_pence});return{put:o/100,took:i/100,loss:(o-i)/100,n:txs.filter(isBet).length}}
   // Money to and from people (bank transfers, not shops, wages, Sky Bet or a bill) is lending: kept out of spending and income.
   function isMate(t){
-    if(t.merchant_id||t.category!=='transfers'||isBet(t)||isWages(t))return false;
+    if(isBet(t)||isWages(t))return false;
     if(state.items.some(function(i){return i.txId===t.id}))return false;
-    var h=((t.merchant_name||'')+' '+(t.description||'')).toLowerCase();
+    var h=((t.merchant_name||'')+' '+(t.description||'')+' '+(t.cp||'')).toLowerCase();
+    if((state.mates||[]).some(function(n){return h.indexOf(n)>=0}))return true;          // named as a mate
+    if(t.merchant_id||(t.category!=='transfers'&&!t.cp))return false;                     // otherwise: a payment to or from a person
     return !state.items.some(function(i){return words(i).some(function(w){return h.indexOf(w)>=0})});   // a payee you've linked to a bill (e.g. rent) isn't lending
   }
   function isSide(t){return isBet(t)||isMate(t)}
@@ -665,7 +669,7 @@ li:has(>.row:active) .row{background:none}
   function loadMonzo(){
     if(!user||!sb){monzoTx=[];histTx=[];render();return}
     var d=new Date(),monthStart=new Date(d.getFullYear(),d.getMonth(),1),histStart=new Date(d.getFullYear(),d.getMonth()-5,1);
-    sb.from('monzo_transactions').select('id,amount_pence,category,merchant_name,description,created_at,merchant_id:raw->merchant->>id,logo:raw->merchant->>logo')
+    sb.from('monzo_transactions').select('id,amount_pence,category,merchant_name,description,created_at,merchant_id:raw->merchant->>id,logo:raw->merchant->>logo,cp:raw->counterparty->>name')
       .gte('created_at',histStart.toISOString()).order('created_at',{ascending:true}).then(function(r){
         if(r.error){monzoTx=null;histTx=[];render();return}
         histTx=r.data;
@@ -1294,6 +1298,11 @@ li:has(>.row:active) .row{background:none}
     $('linkSheet').showModal();
   }
   $('linkCancel').onclick=function(){$('linkSheet').close()};
+  $('linkMate').onclick=function(){
+    var t=linking,n=(t.cp||t.merchant_name||t.description||'').trim().toLowerCase();$('linkSheet').close();
+    if(n&&state.mates.indexOf(n)<0)state.mates.push(n);
+    haptic();edited();toast(txName(t)+' counts as a mate now',null);
+  };
   $('linkNew').onclick=function(){
     var t=linking;$('linkSheet').close();pendingLink=t;
     var w=(t.merchant_name||t.description||'').trim();
