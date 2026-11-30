@@ -489,7 +489,22 @@ li:has(>.row:active) .row{background:none}
   var KEY='outgoings-v1', DIRTY='outgoings-dirty', TAB='outgoings-tab';
   var gbp=new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'});
   var gbp0=new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP',maximumFractionDigits:0});
-  var thisMonth=function(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+  /* ---------- pay months: each one starts on payday, the last working day of the month before ---------- */
+  function easter(y){var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31);return new Date(y,mo-1,(h+l-7*m+114)%31+1)}
+  function lastMon(y,m){var d=new Date(y,m+1,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getDate()}
+  // Bank holidays that can land at the end of a month (England): Good Friday, Easter Monday, late May, late August, Christmas.
+  function bankHol(d){var y=d.getFullYear(),m=d.getMonth(),n=d.getDate(),e=easter(y),t=d.getTime();
+    if(t===new Date(y,e.getMonth(),e.getDate()-2).getTime()||t===new Date(y,e.getMonth(),e.getDate()+1).getTime())return true;
+    if((m===4||m===7)&&d.getDay()===1&&n===lastMon(y,m))return true;
+    return m===11&&(n===25||n===26||(n===27||n===28)&&d.getDay()<3);}
+  var wageDays={};   // 'y-m' -> day B&Q wages actually landed, if before the usual payday (e.g. early at Christmas)
+  function payday(y,m){var d=new Date(y,m+1,0);while(d.getDay()===0||d.getDay()===6||bankHol(d))d.setDate(d.getDate()-1);
+    var w=wageDays[y+'-'+m];if(w&&w<d.getDate())d.setDate(w);return d}
+  function idxDate(k){return new Date(Math.floor(k/12),k%12,1)}             // pay month k is named after this calendar month
+  function payIndex(d){d=new Date(d);var k=d.getFullYear()*12+d.getMonth();return d>=payday(d.getFullYear(),d.getMonth())?k+1:k}
+  function payStart(k){var p=idxDate(k-1);return payday(p.getFullYear(),p.getMonth())}
+  function payEnd(k){var p=idxDate(k);return payday(p.getFullYear(),p.getMonth())}
+  var thisMonth=function(){var d=idxDate(payIndex(new Date()));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
   var uid=function(){return Math.random().toString(36).slice(2,9)};
   var $=function(id){return document.getElementById(id)};
   function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
@@ -726,13 +741,18 @@ li:has(>.row:active) .row{background:none}
   function words(item){return (item.match||'').split(',').map(function(w){return w.trim().toLowerCase()}).filter(Boolean)}
   function loadMonzo(){
     if(!user||!sb){monzoTx=[];histTx=[];allTx=[];render();return}
-    var d=new Date(),monthStart=new Date(d.getFullYear(),d.getMonth(),1),histStart=new Date(d.getFullYear(),d.getMonth()-5,1);
+    var histStart=payStart(payIndex(new Date())-5);histStart=new Date(histStart.getFullYear(),histStart.getMonth(),1);
     var from=state.balance&&new Date(state.balance.at)<histStart?new Date(state.balance.at):histStart;
     sb.from('monzo_transactions').select('id,amount_pence,category,merchant_name,description,created_at,merchant_id:raw->merchant->>id,logo:raw->merchant->>logo,cp:raw->counterparty->>name,pot:raw->metadata->>pot_id,scheme:raw->>scheme,load:raw->>is_load')
       .gte('created_at',from.toISOString()).order('created_at',{ascending:true}).then(function(r){
         if(r.error){monzoTx=null;histTx=allTx=[];render();return}
         allTx=r.data;
         histTx=allTx.filter(function(t){return !isMove(t)&&new Date(t.created_at)>=histStart});
+        // Wages that landed in the last ten days of a month, before the usual payday, move payday earlier
+        wageDays={};histTx.forEach(function(t){if(!isWages(t))return;var d=new Date(t.created_at),k=d.getFullYear()+'-'+d.getMonth(),dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+          if(d.getDate()>dim-10&&(!wageDays[k]||d.getDate()<wageDays[k]))wageDays[k]=d.getDate()});
+        if(state.month!==thisMonth()&&load(state))save();                  // payday may have just arrived
+        var monthStart=payStart(payIndex(new Date()));
         monzoTx=histTx.filter(function(t){return new Date(t.created_at)>=monthStart});
         if(autoMatch()){save();haptic()}
         render();
@@ -802,7 +822,12 @@ li:has(>.row:active) .row{background:none}
   /* ---------- dates ---------- */
   function ord(n){if(n%100>=11&&n%100<=13)return 'th';return ({1:'st',2:'nd',3:'rd'})[n%10]||'th'}
   function daysInMonth(){var d=new Date();return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
-  function dueDay(i){return i.day?Math.min(i.day,daysInMonth()):0}
+  function calDay(i){return i.day?Math.min(i.day,daysInMonth()):0}           // day in this calendar month (calendar view)
+  function todayStart(){var d=new Date();d.setHours(0,0,0,0);return d}
+  // When a bill falls in the current pay month: its first date on or after payday.
+  function dueDate(i){if(!i.day)return null;var st=payStart(payIndex(new Date()));
+    for(var k=0;k<2;k++){var y=st.getFullYear(),m=st.getMonth()+k,d=new Date(y,m,Math.min(i.day,new Date(y,m+1,0).getDate()));if(d>=st)return d}return null}
+  function dueTime(i){var d=dueDate(i);return d?d.getTime():Infinity}
   function dayLabel(n){var d=new Date();d.setDate(n);return d.toLocaleDateString('en-GB',{weekday:'short'})+' '+n+ord(n)}
   function shortDate(iso){var p=iso.slice(0,10).split('-');return +p[2]+ord(+p[2])}
 
@@ -810,12 +835,12 @@ li:has(>.row:active) .row{background:none}
   function edited(){state.example=false;if(autoMatch())haptic();save();render()}
   function paidValue(i){return i.paidAmount!=null?i.paidAmount:i.amount}
   function metaFor(i){
-    var today=new Date().getDate(),dd=dueDay(i);
+    var today=todayStart().getTime(),dd=dueDate(i);
     if(i.paid&&i.txId)return{t:'Paid by Monzo · '+shortDate(i.paidOn),c:'monzo'};
     if(i.paid)return null;
-    if(dd&&dd<today)return{t:'Overdue · was due '+dayLabel(dd),c:'late'};
-    if(dd===today)return{t:'Due today',c:'late'};
-    if(dd)return{t:'Due '+dayLabel(dd),c:''};
+    if(dd&&dd<today)return{t:'Overdue · was due '+fmtDay(dd),c:'late'};
+    if(dd&&dd.getTime()===today)return{t:'Due today',c:'late'};
+    if(dd)return{t:'Due '+fmtDay(dd),c:''};
     return null;
   }
   function billRow(it){
@@ -853,7 +878,8 @@ li:has(>.row:active) .row{background:none}
     _lent=null;
     var total=0,paid=0,left=0;
     state.items.forEach(function(i){total+=i.amount;if(i.paid)paid+=paidValue(i);else left+=i.amount});
-    $('month').textContent=new Date().toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+    var pk=payIndex(new Date()),ps=payStart(pk);
+    $('month').textContent=idxDate(pk).toLocaleDateString('en-GB',{month:'long'})+' · from '+ps.getDate()+' '+ps.toLocaleDateString('en-GB',{month:'short'});
     $('remaining').textContent=gbp.format(left);$('mini').textContent=gbp.format(left);
     $('paid').textContent=gbp0.format(paid);$('total').textContent=gbp0.format(total);
     $('freeTxt').textContent=state.income?gbp0.format(state.income-total)+' spare':'';
@@ -861,13 +887,13 @@ li:has(>.row:active) .row{background:none}
     if(document.activeElement!==$('income'))$('income').value=state.income||'';
 
     // Next bill due
-    var today=new Date().getDate();
-    var dated=state.items.filter(function(i){return !i.paid&&dueDay(i)}).sort(function(a,b){return dueDay(a)-dueDay(b)});
-    var late=dated.filter(function(i){return dueDay(i)<today}),soon=dated.filter(function(i){return dueDay(i)>=today});
+    var today=todayStart().getTime();
+    var dated=state.items.filter(function(i){return !i.paid&&i.day}).sort(function(a,b){return dueTime(a)-dueTime(b)});
+    var late=dated.filter(function(i){return dueTime(i)<today}),soon=dated.filter(function(i){return dueTime(i)>=today});
     var nx=$('next');nx.textContent='';
     if(soon.length||late.length){
       var txt=el('div','txt');
-      if(soon.length){var s=soon[0];nx.appendChild(billLogo(s));txt.append(el('span',null,dueDay(s)===today?'Due today':'Next up · '+dayLabel(dueDay(s))),el('b',null,s.name+' · '+gbp.format(s.amount)))}
+      if(soon.length){var s=soon[0];nx.appendChild(billLogo(s));txt.append(el('span',null,dueTime(s)===today?'Due today':'Next up · '+fmtDay(dueDate(s))),el('b',null,s.name+' · '+gbp.format(s.amount)))}
       else{txt.append(el('span',null,'Nothing else due this month'))}
       nx.appendChild(txt);
       if(late.length)nx.appendChild(el('span','pill',late.length+' overdue'));
@@ -880,7 +906,7 @@ li:has(>.row:active) .row{background:none}
     var cats=[];state.items.forEach(function(i){if(cats.indexOf(i.cat)<0)cats.push(i.cat)});
     var dl=$('cats');dl.textContent='';cats.forEach(function(c){var o=el('option');o.value=c;dl.appendChild(o)});
     cats.forEach(function(cat){
-      var group=state.items.filter(function(i){return i.cat===cat}).sort(function(a,b){return (a.paid-b.paid)||((dueDay(a)||99)-(dueDay(b)||99))});
+      var group=state.items.filter(function(i){return i.cat===cat}).sort(function(a,b){return (a.paid-b.paid)||(dueTime(a)-dueTime(b))});
       var l=0;group.forEach(function(i){if(!i.paid)l+=i.amount});
       var h=el('li','cat');h.append(el('span',null,cat),el('span','num',l?gbp0.format(l)+' left':'All paid'));list.appendChild(h);
       group.forEach(function(it){list.appendChild(billRow(it))});
@@ -894,19 +920,20 @@ li:has(>.row:active) .row{background:none}
   var selDay=new Date().getDate();
   function renderCal(){
     var now=new Date(),y=now.getFullYear(),m=now.getMonth(),today=now.getDate(),n=daysInMonth();
-    var txByDay={};(monzoTx||[]).forEach(function(t){if(t.amount_pence<0&&!isSide(t)){var d=new Date(t.created_at).getDate();(txByDay[d]=txByDay[d]||[]).push(t)}});
+    var cur=payIndex(now),inPay=function(d){return payIndex(new Date(y,m,d))===cur};
+    var txByDay={};histTx.filter(function(t){var d=new Date(t.created_at);return d.getFullYear()===y&&d.getMonth()===m}).forEach(function(t){if(t.amount_pence<0&&!isSide(t)){var d=new Date(t.created_at).getDate();(txByDay[d]=txByDay[d]||[]).push(t)}});
     var cal=$('cal');cal.textContent='';
     ['M','T','W','T','F','S','S'].forEach(function(w){cal.appendChild(el('div','wd',w))});
     var lead=(new Date(y,m,1).getDay()+6)%7;
     for(var k=0;k<lead;k++)cal.appendChild(el('div'));
     for(var d=1;d<=n;d++)(function(d){
-      var bills=state.items.filter(function(i){return dueDay(i)===d});
+      var bills=state.items.filter(function(i){return calDay(i)===d});
       var b=el('button');b.type='button';
       if(d===today)b.classList.add('today');if(d<today)b.classList.add('past');if(d===selDay)b.classList.add('sel');
       b.appendChild(el('span',null,d));
       var dots=el('span','dots');
-      bills.slice(0,2).forEach(function(i){var lg=billLogo(i);if(i.paid)lg.classList.add('paid');else if(d<today)lg.classList.add('late');dots.appendChild(lg)});
-      if(bills.length>2)dots.appendChild(el('i',bills.some(function(i){return !i.paid&&d<today})?'late':''));
+      bills.slice(0,2).forEach(function(i){var lg=billLogo(i);if(inPay(d)&&i.paid)lg.classList.add('paid');else if(inPay(d)&&d<today)lg.classList.add('late');dots.appendChild(lg)});
+      if(bills.length>2)dots.appendChild(el('i',inPay(d)&&bills.some(function(i){return !i.paid&&d<today})?'late':''));
       else if(txByDay[d]&&!bills.length)dots.appendChild(el('i','tx'));
       b.appendChild(dots);
       b.setAttribute('aria-label',dayLabel(d)+': '+(bills.length?bills.map(function(i){return i.name}).join(', '):'nothing due'));
@@ -916,20 +943,20 @@ li:has(>.row:active) .row{background:none}
 
     $('dayTitle').textContent=(selDay===today?'Today':dayLabel(selDay));
     var dl=$('dayList');dl.textContent='';
-    state.items.filter(function(i){return dueDay(i)===selDay}).forEach(function(it){dl.appendChild(billRow(it))});
+    state.items.filter(function(i){return calDay(i)===selDay}).forEach(function(it){dl.appendChild(billRow(it))});
     (txByDay[selDay]||[]).forEach(function(t){
       var linked=state.items.find(function(i){return i.txId===t.id});
       dl.appendChild(txRow(t,linked?'Monzo · paid '+linked.name:'Monzo · tap to link to a bill',function(){linked?openEdit(linked):openLink(t)},linked?' monzo':''));
     });
     if(!dl.children.length)dl.appendChild(el('li','empty','Nothing due or paid.'));
 
-    var any=state.items.filter(function(i){return !dueDay(i)});
+    var any=state.items.filter(function(i){return !i.day});
     $('anyHead').hidden=$('anyList').hidden=!any.length;
     var al=$('anyList');al.textContent='';any.forEach(function(it){al.appendChild(billRow(it))});
   }
 
   /* ---------- spending + charts ---------- */
-  function monthKey(iso){var d=new Date(iso);return d.getFullYear()*12+d.getMonth()}
+  function monthKey(iso){return payIndex(iso)}
   function sumBuckets(txs){
     var s={ff:0,amz:0,out:0};
     txs.forEach(function(t){
@@ -942,11 +969,11 @@ li:has(>.row:active) .row{background:none}
   function weekStart(d){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-(x.getDay()+6)%7);return x}
   function addDays(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
   function fmtDay(d){return d.toLocaleDateString('en-GB',{weekday:'short'})+' '+d.getDate()+ord(d.getDate())}
-  // Unpaid bills falling in the 7 days from `start`. Days next month count every bill (they reset when the month rolls over).
+  // Unpaid bills falling in the 7 days from `start`. Days in next pay month count every bill (they reset on payday).
   function billsInWeek(start){
     var now=new Date(),out=[];
     for(var k=0;k<7;k++){
-      var d=addDays(start,k),mo=(d.getFullYear()-now.getFullYear())*12+d.getMonth()-now.getMonth();
+      var d=addDays(start,k),mo=payIndex(d)-payIndex(now);
       if(mo<0)continue;
       var dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
       state.items.forEach(function(i){
@@ -1012,7 +1039,7 @@ li:has(>.row:active) .row{background:none}
       $('wkNeedLbl').textContent='Needed for bills';$('wkNeed').textContent=gbp.format(need);
       $('wkNeedSub').textContent=due.length?due.length+(due.length===1?' bill':' bills')+(future?' due':' left to come out'):(future?'No bills due':'Nothing else due');
       due.forEach(function(b){billLine(b,(b.d.getTime()===today.getTime()?'Today':fmtDay(b.d))+(b.next&&!future?' · next month':''))});
-      var late=wkOff===0?state.items.filter(function(i){return !i.paid&&dueDay(i)&&dueDay(i)<now.getDate()}):[],lateSum=0;
+      var late=wkOff===0?state.items.filter(function(i){return !i.paid&&dueTime(i)<todayStart().getTime()}):[],lateSum=0;
       late.forEach(function(i){lateSum+=i.amount});
       if(lateSum){var li=el('li','plain-li'),row=el('button','row');row.type='button';
         var txt=el('span','txt');txt.append(el('span','name','Overdue from earlier'),el('span','meta late',late.length+(late.length===1?' bill':' bills')+' not ticked off · tap to see'));
@@ -1115,9 +1142,9 @@ li:has(>.row:active) .row{background:none}
     var n=$('betNet');n.textContent=bet.n?betText(bet.loss):'No bets yet';n.className='bet-big num'+(bet.loss>0.005?' loss':bet.loss<-0.005?' win':'');
     $('betSub').textContent=bet.n?'Put in '+gbp.format(bet.put)+' · took out '+gbp.format(bet.took):'Nothing in or out of Sky Bet this month';
     // Each month with activity, newest first, then the total
-    var now=new Date(),cur=now.getFullYear()*12+now.getMonth(),h=$('betHist');h.textContent='';
+    var now=new Date(),cur=payIndex(now),h=$('betHist');h.textContent='';
     for(var k=1;k<6;k++){var mt=betNet(histTx.filter(function(t){return monthKey(t.created_at)===cur-k}));if(!mt.n)continue;
-      var r=el('div');r.append(el('span',null,new Date(now.getFullYear(),now.getMonth()-k,1).toLocaleDateString('en-GB',{month:'long'})),el('span','num '+(mt.loss>0?'loss':'win'),betText(mt.loss)));h.appendChild(r)}
+      var r=el('div');r.append(el('span',null,idxDate(cur-k).toLocaleDateString('en-GB',{month:'long'})),el('span','num '+(mt.loss>0?'loss':'win'),betText(mt.loss)));h.appendChild(r)}
     var tr=el('div');tr.append(el('b',null,'Since '+new Date(histTx[0].created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),el('b','num '+(hist.loss>0?'loss':'win'),betText(hist.loss)));h.appendChild(tr);
   }
   var owing=[];
@@ -1153,7 +1180,7 @@ li:has(>.row:active) .row{background:none}
     $('spendOff').hidden=on;$('spendOn').style.display=on?'contents':'none';
     renderWeek(on);renderBalance(on);renderDays(on);
     if(!on)return;
-    var now=new Date(),cur=now.getFullYear()*12+now.getMonth();
+    var now=new Date(),cur=payIndex(now);
     var out=0,inc=0,cats={};
     monzoTx.forEach(function(t){
       var p=t.amount_pence;
@@ -1180,7 +1207,7 @@ li:has(>.row:active) .row{background:none}
     var thisM=sumBuckets(monzoTx);
     var lastM=sumBuckets(histTx.filter(function(t){return monthKey(t.created_at)===cur-1}));
     var hasLast=histTx.some(function(t){return monthKey(t.created_at)===cur-1});
-    var lastName=new Date(now.getFullYear(),now.getMonth()-1,1).toLocaleDateString('en-GB',{month:'long'});
+    var lastName=idxDate(cur-1).toLocaleDateString('en-GB',{month:'long'});
     var max=Math.max.apply(null,BUCKETS.map(function(b){return Math.max(thisM[b.key],hasLast?lastM[b.key]:0)}))||1;
     var bk=$('bk');bk.textContent='';
     BUCKETS.forEach(function(b){
@@ -1193,7 +1220,7 @@ li:has(>.row:active) .row{background:none}
     });
 
     // Last 6 months grouped columns
-    var months=[];for(var i=5;i>=0;i--){var dt=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({k:cur-i,label:dt.toLocaleDateString('en-GB',{month:'short'}),long:dt.toLocaleDateString('en-GB',{month:'long',year:'numeric'})})}
+    var months=[];for(var i=5;i>=0;i--){var dt=idxDate(cur-i);months.push({k:cur-i,label:dt.toLocaleDateString('en-GB',{month:'short'}),long:dt.toLocaleDateString('en-GB',{month:'long',year:'numeric'})})}
     months.forEach(function(mo){mo.v=sumBuckets(histTx.filter(function(t){return monthKey(t.created_at)===mo.k}))});
     var lg=$('legend6');lg.textContent='';BUCKETS.forEach(function(b){var s=el('span'),i=el('i');i.style.background=b.color;i.style.borderRadius='2px';s.append(i,b.label);lg.appendChild(s)});
     drawColumns($('chart6'),months);
