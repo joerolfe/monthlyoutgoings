@@ -375,7 +375,7 @@ li:has(>.row:active) .row{background:none}
         <div class="bet-big num" id="mateTotal"></div>
         <p class="note-sm" id="mateSub" style="margin-top:2px"></p>
         <div class="bet-hist" id="mateList"></div>
-        <p class="note-sm">Tap a name if they're not a mate.</p>
+        <p class="note-sm" id="mateNote">Tap a name if they're not a mate.</p>
       </section>
 
       <div class="section-head" id="inHead"><h2 class="section-title">Money in</h2><span>this month</span></div>
@@ -679,6 +679,7 @@ li:has(>.row:active) .row{background:none}
     var h=((t.merchant_name||'')+' '+(t.description||'')+' '+(t.cp||'')).toLowerCase();
     if((state.notMates||[]).some(function(n){return h.indexOf(n)>=0}))return false;      // you said this one isn't a mate
     if((state.mates||[]).some(function(n){return h.indexOf(n)>=0}))return true;          // named as a mate
+    if(t.amount_pence>0&&!t.merchant_id&&lentKeys()[personKey(txName(t)+' '+(t.cp||''))])return true;   // paying you back
     if(t.merchant_id||(t.category!=='transfers'&&!t.cp))return false;
     if(!looksLikePerson(t.cp||t.merchant_name))return false;                              // e.g. Crown Cards: normal spending
     return !state.items.some(function(i){return words(i).some(function(w){return h.indexOf(w)>=0})});   // a payee you've linked to a bill (e.g. rent) isn't lending
@@ -695,6 +696,14 @@ li:has(>.row:active) .row{background:none}
     return w[0].length===1||FIRST.has(w[0].toLowerCase());
   }
   function isSide(t){return isBet(t)||isMate(t)}
+  // One key per person, so "S LEONARD" out and "Sam Leonard" back land together.
+  function personKey(n){
+    n=(n||'').toLowerCase();var m=(state.mates||[]).find(function(x){return n.indexOf(x)>=0});if(m)return m;
+    var w=n.replace(/[^a-z' \-]/g,' ').split(/\s+/).filter(Boolean);if(w.length>2&&/^(mr|mrs|ms|miss|mx|dr)$/.test(w[0]))w.shift();
+    w=w.slice(0,2);return w.length>1?w[0][0]+' '+w[1]:w[0]||'';
+  }
+  var _lent=null;   // people you've sent money to as a mate; reset on every render
+  function lentKeys(){if(_lent)return _lent;_lent={};histTx.forEach(function(t){if(t.amount_pence<0&&isMate(t))_lent[personKey(txName(t)+' '+(t.cp||''))]=1});return _lent}
   function txName(t){return t.merchant_name||t.description||'Monzo payment'}
   function words(item){return (item.match||'').split(',').map(function(w){return w.trim().toLowerCase()}).filter(Boolean)}
   function loadMonzo(){
@@ -823,6 +832,7 @@ li:has(>.row:active) .row{background:none}
   }
 
   function render(){
+    _lent=null;
     var total=0,paid=0,left=0;
     state.items.forEach(function(i){total+=i.amount;if(i.paid)paid+=paidValue(i);else left+=i.amount});
     $('month').textContent=new Date().toLocaleDateString('en-GB',{month:'long',year:'numeric'});
@@ -1095,9 +1105,10 @@ li:has(>.row:active) .row{background:none}
   function renderMates(){
     var people={},mates=histTx.filter(isMate);
     $('mateCard').hidden=!mates.length;if(!mates.length)return;
-    mates.forEach(function(t){var n=txName(t).trim(),k=n.toLowerCase();var p=people[k]=people[k]||{n:n,bal:0,last:t.created_at};
-      p.bal-=t.amount_pence;p.last=t.created_at});            // positive = they owe you
-    var list=Object.keys(people).map(function(k){return people[k]}).sort(function(a,b){return Math.abs(b.bal)-Math.abs(a.bal)||(b.last>a.last?1:-1)});
+    mates.forEach(function(t){var n=txName(t).trim(),k=personKey(n+' '+(t.cp||''));var p=people[k]=people[k]||{n:n,bal:0,last:t.created_at};
+      if(t.amount_pence<0)p.n=n;p.bal-=t.amount_pence;p.last=t.created_at});            // positive = they owe you
+    var all=Object.keys(people).map(function(k){return people[k]}),list=all.filter(function(p){return p.bal!==0})   // paid back in full: off the list
+      .sort(function(a,b){return Math.abs(b.bal)-Math.abs(a.bal)||(b.last>a.last?1:-1)});
     var owed=0,owe=0;list.forEach(function(p){if(p.bal>0)owed+=p.bal;else owe-=p.bal});
     var net=(owed-owe)/100,tot=$('mateTotal');
     tot.textContent='';if(Math.abs(net)<0.005)tot.textContent='All square';
@@ -1105,7 +1116,9 @@ li:has(>.row:active) .row{background:none}
     tot.className='bet-big num'+(net>0.005?' win':net<-0.005?' loss':'');
     var mo=monzoTx.filter(isMate),lent=0,back=0;mo.forEach(function(t){if(t.amount_pence<0)lent-=t.amount_pence;else back+=t.amount_pence});
     $('mateSub').textContent=mo.length?'This month: sent '+gbp.format(lent/100)+' · got back '+gbp.format(back/100):'No money sent to or from mates this month';
-    var ml=$('mateList');ml.textContent='';
+    var paid=all.filter(function(p){return p.bal===0&&monzoTx.some(function(t){return t.amount_pence>0&&isMate(t)&&personKey(txName(t)+' '+(t.cp||''))===personKey(p.n)})});
+    if(paid.length)$('mateSub').textContent+=' · paid back in full: '+paid.map(function(p){return p.n}).join(', ');
+    var ml=$('mateList');ml.textContent='';$('mateNote').hidden=!list.length;
     list.forEach(function(p){var r=el('div','mate-row'),b=p.bal/100;r.setAttribute('role','button');r.tabIndex=0;
       r.onclick=function(){
         if(!confirm('Is '+p.n+' not a mate? Their payments will go back into normal spending.'))return;
