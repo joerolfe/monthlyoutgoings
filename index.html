@@ -470,6 +470,15 @@ li:has(>.row:active) .row{background:none}
   <button class="ghost" type="button" id="linkMate" style="width:100%;margin-top:10px">🤝 Lent to a mate</button>
 </dialog>
 
+<!-- Money in that's a mate paying you back -->
+<dialog class="sheet" id="backSheet" aria-labelledby="backTitle">
+  <div class="grab"></div>
+  <h2 id="backTitle" tabindex="-1" autofocus>Is this a mate paying you back?</h2>
+  <p class="hint" id="backTx"></p>
+  <ul id="backList"></ul>
+  <div class="actions" style="margin-top:14px"><button class="ghost" type="button" id="backCancel">No, it's income</button></div>
+</dialog>
+
 <div class="ptr" id="ptr" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="undo" type="button">Undo</button></div>
 
@@ -561,6 +570,7 @@ li:has(>.row:active) .row{background:none}
     if(!Array.isArray(state.ignoredTx)){state.ignoredTx=[];changed=true}
     if(!Array.isArray(state.mates)){state.mates=['s leonard','gabriel'];changed=true}   // people you lend to
     if(!Array.isArray(state.notMates)){state.notMates=[];changed=true}
+    if(!state.mateAlias||typeof state.mateAlias!=='object'){state.mateAlias={};changed=true}   // payer name -> the mate it's from
     if(!state.matchSeeded){
       state.items.forEach(function(i){if(i.match==null)i.match=STARTER_MATCH[i.id]||''});
       state.matchSeeded=true;changed=true;
@@ -614,7 +624,7 @@ li:has(>.row:active) .row{background:none}
       status('Synced','ok');
     });
   }
-  function anySheetOpen(){return $('editSheet').open||$('linkSheet').open||$('setSheet').open}
+  function anySheetOpen(){return $('editSheet').open||$('linkSheet').open||$('setSheet').open||$('backSheet').open}
   function editing(){var a=document.activeElement;return (a&&a.tagName==='INPUT'&&a.form!==$('authForm'))||anySheetOpen()}
   function applyRemote(data,force){
     if(editing()){pendingRemote=data;return} // don't yank the keyboard or a sheet mid-edit
@@ -679,7 +689,8 @@ li:has(>.row:active) .row{background:none}
     var h=((t.merchant_name||'')+' '+(t.description||'')+' '+(t.cp||'')).toLowerCase();
     if((state.notMates||[]).some(function(n){return h.indexOf(n)>=0}))return false;      // you said this one isn't a mate
     if((state.mates||[]).some(function(n){return h.indexOf(n)>=0}))return true;          // named as a mate
-    if(t.amount_pence>0&&!t.merchant_id&&lentKeys()[personKey(txName(t)+' '+(t.cp||''))])return true;   // paying you back
+    if(Object.keys(state.mateAlias||{}).some(function(n){return h.indexOf(n)>=0}))return true;           // you said this person paid back for a mate
+    if(t.amount_pence>0&&!t.merchant_id){var L=lentKeys();if(keysOf(payee(t)).some(function(k){return L[k]}))return true}   // paying you back
     if(t.merchant_id||(t.category!=='transfers'&&!t.cp))return false;
     if(!looksLikePerson(t.cp||t.merchant_name))return false;                              // e.g. Crown Cards: normal spending
     return !state.items.some(function(i){return words(i).some(function(w){return h.indexOf(w)>=0})});   // a payee you've linked to a bill (e.g. rent) isn't lending
@@ -697,13 +708,20 @@ li:has(>.row:active) .row{background:none}
   }
   function isSide(t){return isBet(t)||isMate(t)}
   // One key per person, so "S LEONARD" out and "Sam Leonard" back land together.
-  function personKey(n){
-    n=(n||'').toLowerCase();var m=(state.mates||[]).find(function(x){return n.indexOf(x)>=0});if(m)return m;
+  function payee(t){return (t.cp||t.merchant_name||t.description||'').trim()}
+  // Every way a name might be written: your alias for it, a name on your mates list, initial + surname, first name.
+  function keysOf(n){
+    n=(n||'').toLowerCase();var ks=[],al=state.mateAlias||{};
+    Object.keys(al).forEach(function(a){if(n.indexOf(a)>=0)ks.push(al[a])});
+    (state.mates||[]).forEach(function(x){if(n.indexOf(x)>=0)ks.push(x)});
     var w=n.replace(/[^a-z' \-]/g,' ').split(/\s+/).filter(Boolean);if(w.length>2&&/^(mr|mrs|ms|miss|mx|dr)$/.test(w[0]))w.shift();
-    w=w.slice(0,2);return w.length>1?w[0][0]+' '+w[1]:w[0]||'';
+    if(w.length>1){ks.push(w[0][0]+' '+w[w.length-1]);if(FIRST.has(w[0]))ks.push(w[0])}else if(w[0])ks.push(w[0]);
+    return ks;
   }
-  var _lent=null;   // people you've sent money to as a mate; reset on every render
-  function lentKeys(){if(_lent)return _lent;_lent={};histTx.forEach(function(t){if(t.amount_pence<0&&isMate(t))_lent[personKey(txName(t)+' '+(t.cp||''))]=1});return _lent}
+  var _lent=null;   // every key of everyone you've sent money to as a mate -> their main key; reset on every render
+  function lentKeys(){if(_lent)return _lent;_lent={};histTx.forEach(function(t){if(t.amount_pence>=0||!isMate(t))return;var ks=keysOf(payee(t));ks.forEach(function(k){if(!_lent[k])_lent[k]=ks[0]})});return _lent}
+  // Who a mate payment belongs to. Money back joins whoever you lent to under any matching key.
+  function mateKey(t){var ks=keysOf(payee(t));if(t.amount_pence>0){var L=lentKeys();for(var i=0;i<ks.length;i++)if(L[ks[i]])return L[ks[i]]}return ks[0]||''}
   function txName(t){return t.merchant_name||t.description||'Monzo payment'}
   function words(item){return (item.match||'').split(',').map(function(w){return w.trim().toLowerCase()}).filter(Boolean)}
   function loadMonzo(){
@@ -1102,10 +1120,11 @@ li:has(>.row:active) .row{background:none}
       var r=el('div');r.append(el('span',null,new Date(now.getFullYear(),now.getMonth()-k,1).toLocaleDateString('en-GB',{month:'long'})),el('span','num '+(mt.loss>0?'loss':'win'),betText(mt.loss)));h.appendChild(r)}
     var tr=el('div');tr.append(el('b',null,'Since '+new Date(histTx[0].created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),el('b','num '+(hist.loss>0?'loss':'win'),betText(hist.loss)));h.appendChild(tr);
   }
+  var owing=[];
   function renderMates(){
     var people={},mates=histTx.filter(isMate);
     $('mateCard').hidden=!mates.length;if(!mates.length)return;
-    mates.forEach(function(t){var n=txName(t).trim(),k=personKey(n+' '+(t.cp||''));var p=people[k]=people[k]||{n:n,bal:0,last:t.created_at};
+    mates.forEach(function(t){var n=txName(t).trim(),k=mateKey(t);var p=people[k]=people[k]||{n:n,k:k,bal:0,last:t.created_at};
       if(t.amount_pence<0)p.n=n;p.bal-=t.amount_pence;p.last=t.created_at});            // positive = they owe you
     var all=Object.keys(people).map(function(k){return people[k]}),list=all.filter(function(p){return p.bal!==0})   // paid back in full: off the list
       .sort(function(a,b){return Math.abs(b.bal)-Math.abs(a.bal)||(b.last>a.last?1:-1)});
@@ -1116,7 +1135,8 @@ li:has(>.row:active) .row{background:none}
     tot.className='bet-big num'+(net>0.005?' win':net<-0.005?' loss':'');
     var mo=monzoTx.filter(isMate),lent=0,back=0;mo.forEach(function(t){if(t.amount_pence<0)lent-=t.amount_pence;else back+=t.amount_pence});
     $('mateSub').textContent=mo.length?'This month: sent '+gbp.format(lent/100)+' · got back '+gbp.format(back/100):'No money sent to or from mates this month';
-    var paid=all.filter(function(p){return p.bal===0&&monzoTx.some(function(t){return t.amount_pence>0&&isMate(t)&&personKey(txName(t)+' '+(t.cp||''))===personKey(p.n)})});
+    owing=list.filter(function(p){return p.bal>0});
+    var paid=all.filter(function(p){return p.bal===0&&monzoTx.some(function(t){return t.amount_pence>0&&isMate(t)&&mateKey(t)===p.k})});
     if(paid.length)$('mateSub').textContent+=' · paid back in full: '+paid.map(function(p){return p.n}).join(', ');
     var ml=$('mateList');ml.textContent='';$('mateNote').hidden=!list.length;
     list.forEach(function(p){var r=el('div','mate-row'),b=p.bal/100;r.setAttribute('role','button');r.tabIndex=0;
@@ -1151,7 +1171,7 @@ li:has(>.row:active) .row{background:none}
     var ins=monzoTx.filter(function(t){return t.amount_pence>0&&!isSide(t)}).reverse(),mi=$('moneyIn');mi.textContent='';
     $('inHead').hidden=mi.hidden=!ins.length;
     ins.forEach(function(t){
-      var li=el('li','plain-li'),row=el('div','row');row.style.cursor='default';
+      var li=el('li','plain-li'),row=el(owing.length?'button':'div','row');if(owing.length){row.type='button';row.onclick=function(){openPayback(t)}}else row.style.cursor='default';
       var w=isWages(t),txt=el('span','txt');txt.append(el('span','name',w?'Wages':txName(t)),el('span','meta',(w?txName(t)+' · ':'')+shortDate(t.created_at)+(!w&&t.merchant_id?' · refund':'')));
       row.append(txLogo(t),txt,el('span','amt in','+'+gbp.format(t.amount_pence/100)));li.appendChild(row);mi.appendChild(li);
     });
@@ -1274,7 +1294,7 @@ li:has(>.row:active) .row{background:none}
 
   /* ---------- sheets ---------- */
   function outside(e,d){if(e.target!==d)return false;var r=d.getBoundingClientRect();return e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right}
-  ['editSheet','linkSheet','setSheet'].forEach(function(id){
+  ['editSheet','linkSheet','setSheet','backSheet'].forEach(function(id){
     var d=$(id);
     d.addEventListener('click',function(e){if(outside(e,d))d.close()});
     d.addEventListener('close',function(){setTimeout(function(){if(pendingRemote&&!anySheetOpen())applyRemote(pendingRemote)},0)});
@@ -1391,6 +1411,23 @@ li:has(>.row:active) .row{background:none}
     $('linkSheet').showModal();
   }
   $('linkCancel').onclick=function(){$('linkSheet').close()};
+  function openPayback(t){
+    $('backTx').textContent=txName(t)+' · +'+gbp.format(t.amount_pence/100)+' on the '+shortDate(t.created_at);
+    var ul=$('backList');ul.textContent='';
+    owing.forEach(function(p){
+      var li=el('li'),row=el('button','row');row.type='button';row.style.paddingLeft='0';
+      var txt=el('span','txt');txt.append(el('span','name',p.n),el('span','meta','Owes you '+gbp.format(p.bal/100)));
+      row.append(logoEl(p.n,p.n),txt);row.insertAdjacentHTML('beforeend',CHEV);
+      row.onclick=function(){
+        var n=payee(t).toLowerCase();state.mateAlias=state.mateAlias||{};if(n)state.mateAlias[n]=p.k;
+        state.notMates=state.notMates.filter(function(m){return n.indexOf(m)<0});
+        $('backSheet').close();haptic();edited();toast(p.n+' paid you back '+gbp.format(t.amount_pence/100),null);
+      };
+      li.appendChild(row);ul.appendChild(li);
+    });
+    $('backSheet').showModal();
+  }
+  $('backCancel').onclick=function(){$('backSheet').close()};
   $('linkMate').onclick=function(){
     var t=linking,n=(t.cp||t.merchant_name||t.description||'').trim().toLowerCase();$('linkSheet').close();
     if(n&&state.mates.indexOf(n)<0)state.mates.push(n);
@@ -1409,7 +1446,7 @@ li:has(>.row:active) .row{background:none}
 
   /* ---------- mobile: keyboard, sheet swipe, scroll lock, pull to refresh ---------- */
   // Lock the page behind an open sheet; swipe a sheet down to close it.
-  ['editSheet','linkSheet','setSheet'].forEach(function(id){
+  ['editSheet','linkSheet','setSheet','backSheet'].forEach(function(id){
     var d=$(id),y0=null,dy=0,canDrag=false;
     new MutationObserver(function(){document.documentElement.classList.toggle('lock',anySheetOpen());if(!d.open)d.style.transform=''}).observe(d,{attributes:true,attributeFilter:['open']});
     d.addEventListener('touchstart',function(e){
@@ -1457,7 +1494,7 @@ li:has(>.row:active) .row{background:none}
     var hadController=!!navigator.serviceWorker.controller,reloadDue=false;
     var tryReload=function(){if(reloadDue&&!anySheetOpen()&&!editing()){reloadDue=false;location.reload()}};
     navigator.serviceWorker.addEventListener('controllerchange',function(){if(hadController){reloadDue=true;tryReload()}});
-    ['editSheet','linkSheet','setSheet'].forEach(function(id){$(id).addEventListener('close',function(){setTimeout(tryReload,300)})});
+    ['editSheet','linkSheet','setSheet','backSheet'].forEach(function(id){$(id).addEventListener('close',function(){setTimeout(tryReload,300)})});
     document.addEventListener('visibilitychange',tryReload);
     navigator.serviceWorker.register('sw.js').then(function(reg){
       document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')reg.update().catch(function(){})});
