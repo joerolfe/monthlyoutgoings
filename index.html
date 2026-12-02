@@ -363,13 +363,6 @@ li:has(>.row:active) .row{background:none}
         <div class="tile"><span class="label">In this month</span><b class="num" id="mIn">£0</b><span class="sub-sm" id="mWages" hidden></span></div>
       </div>
 
-      <section class="card" id="betCard" hidden>
-        <div class="bet-top"><span id="betLogo"></span><h2 class="section-title">Sky Bet</h2><span class="label" style="margin-left:auto">this month</span></div>
-        <div class="bet-big num" id="betNet"></div>
-        <p class="note-sm" id="betSub" style="margin-top:2px"></p>
-        <div class="bet-hist" id="betHist"></div>
-      </section>
-
       <section class="card" id="mateCard" hidden>
         <div class="bet-top"><span class="logo txt-l">🤝</span><h2 class="section-title">Mates</h2></div>
         <div class="bet-big num" id="mateTotal"></div>
@@ -694,12 +687,9 @@ li:has(>.row:active) .row{background:none}
   function isMove(t){return !!(t.pot||t.scheme==='uk_retail_pot'||t.load==='true')}
   // A big payment in from B&Q is wages (small ones are refunds from the shop).
   function isWages(t){return t.amount_pence>=10000&&/\bb\s*(&|and)\s*q\b/i.test((t.merchant_name||'')+' '+(t.description||''))}
-  // Sky Bet deposits and withdrawals are netted: only the overall profit or loss counts.
-  function isBet(t){var h=((t.merchant_name||'')+' '+(t.description||'')).toLowerCase();return h.indexOf('sky bet')>=0||h.indexOf('skybet')>=0}
-  function betNet(txs){var o=0,i=0;txs.forEach(function(t){if(!isBet(t))return;if(t.amount_pence<0)o-=t.amount_pence;else i+=t.amount_pence});return{put:o/100,took:i/100,loss:(o-i)/100,n:txs.filter(isBet).length}}
-  // Money to and from people (bank transfers, not shops, wages, Sky Bet or a bill) is lending: kept out of spending and income.
+  // Money to and from people (bank transfers, not shops, wages or a bill) is lending: kept out of spending and income.
   function isMate(t){
-    if(isBet(t)||isWages(t))return false;
+    if(isWages(t))return false;
     if(state.items.some(function(i){return i.txId===t.id}))return false;
     var h=((t.merchant_name||'')+' '+(t.description||'')+' '+(t.cp||'')).toLowerCase();
     if((state.notMates||[]).some(function(n){return h.indexOf(n)>=0}))return false;      // you said this one isn't a mate
@@ -721,7 +711,7 @@ li:has(>.row:active) .row{background:none}
     if(w.length<2||w.length>4||!w.every(function(x){return /^[a-z'\-]+$/i.test(x)}))return false;
     return w[0].length===1||FIRST.has(w[0].toLowerCase());
   }
-  function isSide(t){return isBet(t)||isMate(t)}
+  function isSide(t){return isMate(t)}
   // One key per person, so "S LEONARD" out and "Sam Leonard" back land together.
   function payee(t){return (t.cp||t.merchant_name||t.description||'').trim()}
   // Every way a name might be written: your alias for it, a name on your mates list, initial + surname, first name.
@@ -999,8 +989,7 @@ li:has(>.row:active) .row{background:none}
       state.items.forEach(function(i){if(i.day&&Math.min(i.day,dim)===d.getDate())out.push({i:i,d:d})})}
     return out;
   }
-  function spentIn(s,e){var v=0,wk=[];histTx.forEach(function(t){var d=new Date(t.created_at);if(d<s||d>=e)return;if(isBet(t))wk.push(t);else if(isMate(t))return;else if(t.amount_pence<0)v-=t.amount_pence});
-    return v/100+Math.max(0,betNet(wk).loss)}   // a losing week on Sky Bet adds the net loss only
+  function spentIn(s,e){var v=0;histTx.forEach(function(t){var d=new Date(t.created_at);if(d<s||d>=e||isMate(t))return;if(t.amount_pence<0)v-=t.amount_pence});return v/100}
   function renderWeek(on){
     var now=new Date(),thisWs=weekStart(now),ws=addDays(thisWs,7*wkOff),we=addDays(ws,6),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
     var md=function(d){return d.getDate()+' '+d.toLocaleDateString('en-GB',{month:'short'})};
@@ -1096,12 +1085,11 @@ li:has(>.row:active) .row{background:none}
       var d0=addDays(ws,k),d1=addDays(d0,1),day=txs.filter(function(t){var d=new Date(t.created_at);return d>=d0&&d<d1}).reverse();
       if(!day.length)continue;
       var out=0;day.forEach(function(t){if(t.amount_pence<0&&!isSide(t))out-=t.amount_pence});
-      var bets=day.filter(isBet);if(bets.length)out+=Math.max(0,betNet(bets).loss)*100;
       var diff=Math.round((today-d0)/864e5),h=el('div','day-h');
       h.append(el('b',null,diff===0?'Today':diff===1?'Yesterday':fmtDay(d0)),el('span','num',out?gbp.format(out/100)+' spent':'Nothing spent'));box.appendChild(h);
       var ul=el('ul','plain');
       day.forEach(function(t){
-        var tm=new Date(t.created_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),tag=isBet(t)?' · Sky Bet':isMate(t)?' · mate':isWages(t)?' · wages':'';
+        var tm=new Date(t.created_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),tag=isMate(t)?' · mate':isWages(t)?' · wages':'';
         var li=el('li','plain-li'),row=el('div','row');row.style.cursor='default';
         var txt=el('span','txt');txt.append(el('span','name',txName(t)),el('span','meta',tm+tag));
         var inn=t.amount_pence>0;row.append(txLogo(t),txt,el('span','amt'+(inn?' in':''),(inn?'+':'')+gbp.format(Math.abs(t.amount_pence)/100)));li.appendChild(row);ul.appendChild(li);
@@ -1135,18 +1123,6 @@ li:has(>.row:active) .row{background:none}
     wrap.appendChild(svg);
   }
 
-  function betText(loss){return Math.abs(loss)<0.005?'Broke even':(loss>0?'Down ':'Up ')+gbp.format(Math.abs(loss))}
-  function renderBet(bet){
-    var hist=betNet(histTx);$('betCard').hidden=!hist.n;if(!hist.n)return;
-    var lg=$('betLogo');lg.textContent='';lg.appendChild(logoEl('Sky Bet','sky bet'));
-    var n=$('betNet');n.textContent=bet.n?betText(bet.loss):'No bets yet';n.className='bet-big num'+(bet.loss>0.005?' loss':bet.loss<-0.005?' win':'');
-    $('betSub').textContent=bet.n?'Put in '+gbp.format(bet.put)+' · took out '+gbp.format(bet.took):'Nothing in or out of Sky Bet this month';
-    // Each month with activity, newest first, then the total
-    var now=new Date(),cur=payIndex(now),h=$('betHist');h.textContent='';
-    for(var k=1;k<6;k++){var mt=betNet(histTx.filter(function(t){return monthKey(t.created_at)===cur-k}));if(!mt.n)continue;
-      var r=el('div');r.append(el('span',null,idxDate(cur-k).toLocaleDateString('en-GB',{month:'long'})),el('span','num '+(mt.loss>0?'loss':'win'),betText(mt.loss)));h.appendChild(r)}
-    var tr=el('div');tr.append(el('b',null,'Since '+new Date(histTx[0].created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})),el('b','num '+(hist.loss>0?'loss':'win'),betText(hist.loss)));h.appendChild(tr);
-  }
   var owing=[];
   function renderMates(){
     var people={},mates=histTx.filter(isMate);
@@ -1184,15 +1160,13 @@ li:has(>.row:active) .row{background:none}
     var out=0,inc=0,cats={};
     monzoTx.forEach(function(t){
       var p=t.amount_pence;
-      if(isSide(t))return;     // Sky Bet and lending are netted separately
+      if(isSide(t))return;     // lending to mates is tracked separately
       if(p>0){inc+=p;return}   // all money in is income, refunds included
       var c=(t.category||'other').replace(/_/g,' ');c=c.charAt(0).toUpperCase()+c.slice(1);
       cats[c]=(cats[c]||0)-p;out-=p;
     });
-    var bet=betNet(monzoTx);
-    if(bet.loss>0){out+=bet.loss*100;cats['Sky Bet (net loss)']=bet.loss*100}else inc-=bet.loss*100;
     $('mOut').textContent=gbp0.format(out/100);$('mIn').textContent=gbp0.format(inc/100);
-    renderBet(bet);renderMates();
+    renderMates();
     var wages=0;monzoTx.forEach(function(t){if(isWages(t))wages+=t.amount_pence});
     $('mWages').hidden=!wages;$('mWages').textContent=gbp0.format(wages/100)+' wages';
     var ins=monzoTx.filter(function(t){return t.amount_pence>0&&!isSide(t)}).reverse(),mi=$('moneyIn');mi.textContent='';
